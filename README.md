@@ -2,37 +2,34 @@
 
 **Advanced Android Network Security & Reconnaissance Scanner**
 
-NETPHANTOM is an Android application for authorized, small-scope local network checks. The first release provides a TCP connect scanner for a single IPv4 address or a limited IPv4 CIDR range (/24 through /32).
+NETPHANTOM is an Android utility for authorized checks on private IPv4 networks.
 
-## Current features
+## Current v0.2.0 features
 
 - Dark Android interface
-- User-supplied IPv4 or CIDR target
-- TCP connect checks for a user-selected list of ports
-- Bounded scan scope: at most 256 IPv4 addresses and 32 ports per run
-- Concurrent checks with connection timeouts
-- Results list of TCP ports that accepted a connection
-- GitHub Actions workflow to build and upload a debug APK
+- Local Wi-Fi IPv4, gateway and netmask display (where Android exposes DHCP details)
+- Private IPv4 targets only; CIDR limited to /24 through /32
+- TCP connect scanner with a user-selected list of up to 32 ports
+- Basic service-name hints based on port numbers (not protocol/banner verification)
+- Heuristic risk notes for selected commonly exposed ports
+- Local device discovery by probing a small set of common TCP ports
+- JSON export through Android's document picker
+- GitHub Actions workflow for building a debug APK
 
 ## Build
 
-The GitHub Actions workflow runs on pushes to `main` and can also be started manually from **Actions → Build NETPHANTOM APK → Run workflow**.
+Pushes to `main` trigger the workflow in **Actions → Build NETPHANTOM APK**. It can also be started manually. The workflow uploads an artifact named `NETPHANTOM-debug-apk` containing `app-debug.apk`.
 
-The generated artifact is named `NETPHANTOM-debug-apk` and contains `app-debug.apk`.
+Build requirements: JDK 17, Android SDK platform 35, build tools 35.0.0, Gradle 8.9.
 
-For a local build, use JDK 17, Android SDK 35, and Gradle 8.9:
+## Important limitations
 
-```bash
-gradle assembleDebug
-```
-
-## Limitations
-
-- This is an early foundation release, not a full vulnerability scanner.
-- A TCP connection result only indicates that a port accepted a connection at scan time; it does not identify a vulnerability.
-- A port that does not respond may be filtered, closed, or unreachable.
-- Android network and Wi-Fi APIs impose platform restrictions; device discovery, router auditing, service fingerprinting, CVE matching, monitoring, and PDF/JSON reports are planned for later releases.
+- Device discovery only identifies hosts that respond on the selected probe ports. A silent host may still be online.
+- Port labels are guesses from port numbers; the app does not yet perform reliable service fingerprinting or version detection.
+- Risk labels are heuristics, not confirmed vulnerabilities or CVE matches.
+- This release does not perform operating-system fingerprinting, packet capture, router configuration auditing, continuous background monitoring, or PDF reporting.
+- Android and Wi-Fi vendor restrictions can limit the network details available to apps.
 
 ## Responsible use
 
-Only scan networks and devices that you own or have explicit permission to assess. Keep scans small and rate-limited. Do not use this app to probe public or third-party systems without authorization.
+Only scan private networks and devices that you own or have explicit permission to assess. Do not scan public or third-party systems without authorization.
