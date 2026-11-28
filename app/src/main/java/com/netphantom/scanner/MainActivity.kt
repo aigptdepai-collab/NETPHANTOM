@@ -12,8 +12,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.net.HttpURLConnection
 import java.net.URL
+import javax.net.ssl.HttpsURLConnection
+import java.io.BufferedReader
+import java.io.InputStreamReader
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -68,7 +70,7 @@ class MainActivity : Activity() {
             setTextColor(white)
             typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
         })
-        content.addView(label("NETWORK RECONNAISSANCE  •  v0.2.0", cyan, 11f))
+        content.addView(label("NETWORK RECONNAISSANCE  •  v0.3.0", cyan, 11f))
         content.addView(space(14))
         content.addView(TextView(this).apply {
             text = "Network Security Toolkit"
@@ -223,7 +225,7 @@ class MainActivity : Activity() {
                     }
                     report.append("\n")
                 } catch (e: Exception) {
-                    report.append("[$label:$port] اتصال/پاسخ قابل ارزیابی نبود: \${e.javaClass.simpleName}\n")
+                    report.append("[$label:$port] اتصال/پاسخ قابل ارزیابی نبود: ${e.javaClass.simpleName}\n")
                     report.append("  این خطا به‌تنهایی اثبات آسیب‌پذیری نیست.\n\n")
                 }
             }
