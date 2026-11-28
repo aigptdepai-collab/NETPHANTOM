@@ -12,6 +12,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -34,12 +36,14 @@ class MainActivity : Activity() {
     private lateinit var portsInput: EditText
     private lateinit var scanButton: Button
     private lateinit var discoveryButton: Button
+    private lateinit var auditButton: Button
     private lateinit var exportButton: Button
     private lateinit var progress: ProgressBar
     private var lastPorts: List<PortFinding> = emptyList()
     private var lastHosts: List<HostFinding> = emptyList()
     private var lastAction = "none"
     private var pendingJson = ""
+    private var lastWebAudit = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -101,6 +105,8 @@ class MainActivity : Activity() {
         content.addView(scanButton, matchWrap())
         discoveryButton = actionButton("DISCOVER LOCAL DEVICES", Color.rgb(35, 115, 145)) { startDiscovery() }
         content.addView(discoveryButton, matchWrap())
+        auditButton = actionButton("WEB SECURITY AUDIT  •  PRIVATE HOST", Color.rgb(132, 75, 35)) { startWebAudit() }
+        content.addView(auditButton, matchWrap())
         exportButton = actionButton("EXPORT LAST SCAN AS JSON", Color.rgb(47, 75, 105)) { exportJson() }
         exportButton.isEnabled = false
         content.addView(exportButton, matchWrap())
@@ -174,6 +180,78 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun startWebAudit() {
+        val hosts = parseTargets(targetInput.text.toString().trim())
+        if (hosts == null || hosts.size != 1) {
+            output.text = "برای ممیزی وب فقط یک IPv4 خصوصی وارد کنید؛ CIDR یا محدوده چنددستگاهی مجاز نیست."
+            return
+        }
+        val host = hosts.single()
+        setBusy(true)
+        lastAction = "web_security_audit"
+        lastWebAudit = ""
+        output.text = "در حال بررسی فقط پاسخ‌های HTTP/HTTPS روی $host ..."
+
+        executor.execute {
+            val report = StringBuilder("NETPHANTOM WEB SECURITY AUDIT\nهدف خصوصی: $host\n\n")
+            val checks = listOf("http" to 80, "https" to 443, "http-alt" to 8080)
+            for ((scheme, port) in checks) {
+                val urlScheme = if (scheme == "http-alt") "http" else scheme
+                var connection: HttpURLConnection? = null
+                try {
+                    connection = (URL("$urlScheme://$host:$port/").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 2500
+                        readTimeout = 2500
+                        instanceFollowRedirects = false
+                        setRequestProperty("User-Agent", "NETPHANTOM-Authorized-Audit/0.3")
+                        setRequestProperty("Range", "bytes=0-0")
+                    }
+                    val status = connection.responseCode
+                    report.append("[$urlScheme:$port] HTTP $status\n")
+                    val headerMap = connection.headerFields.entries
+                        .filter { it.key != null }
+                        .associate { it.key!!.lowercase(Locale.US) to (it.value?.joinToString(", ") ?: "") }
+
+                    val checksToRun = listOf(
+                        "strict-transport-security" to "HSTS",
+                        "content-security-policy" to "CSP",
+                        "x-content-type-options" to "X-Content-Type-Options",
+                        "x-frame-options" to "X-Frame-Options",
+                        "referrer-policy" to "Referrer-Policy",
+                        "permissions-policy" to "Permissions-Policy"
+                    )
+                    for ((key, label) in checksToRun) {
+                        report.append(if (headerMap.containsKey(key)) "  [+] $label موجود است\n" else "  [-] $label در پاسخ دیده نشد\n")
+                    }
+                    headerMap["server"]?.takeIf { it.isNotBlank() }?.let {
+                        report.append("  [i] Server header: $it  (ممکن است اطلاعات نسخه افشا کند)\n")
+                    }
+                    headerMap["x-powered-by"]?.takeIf { it.isNotBlank() }?.let {
+                        report.append("  [!] X-Powered-By: $it  (اطلاعات فناوری افشا می‌شود)\n")
+                    }
+                    if (urlScheme == "http" && status in 200..399) {
+                        report.append("  [!] این endpoint از HTTP بدون رمزنگاری پاسخ داد؛ HTTPS را بررسی کنید.\n")
+                    }
+                    report.append("\n")
+                } catch (e: Exception) {
+                    report.append("[$urlScheme:$port] اتصال/پاسخ قابل ارزیابی نبود: \${e.javaClass.simpleName}\n")
+                    report.append("  این خطا به‌تنهایی اثبات آسیب‌پذیری نیست.\n\n")
+                } finally {
+                    connection?.disconnect()
+                }
+            }
+            report.append("یادآوری: نبودن یک هدر به‌تنهایی اثبات آسیب‌پذیری نیست؛ نتیجه نیازمند بررسی دستی است.")
+            val finalReport = report.toString()
+            runOnUiThread {
+                lastWebAudit = finalReport
+                setBusy(false)
+                output.text = finalReport
+                exportButton.isEnabled = true
+            }
+        }
+    }
+
     private fun renderPortResults(items: List<PortFinding>, hostCount: Int, portCount: Int) {
         val text = StringBuilder("اسکن کامل شد\nمیزبان‌ها: $hostCount  |  پورت‌ها: $portCount\nپورت‌های پاسخ‌گو: ${items.size}\n\n")
         if (items.isEmpty()) text.append("هیچ پورت انتخاب‌شده‌ای اتصال را نپذیرفت. این نتیجه تضمین امنیت نیست.")
@@ -182,7 +260,7 @@ class MainActivity : Activity() {
     }
 
     private fun setBusy(busy: Boolean) {
-        scanButton.isEnabled = !busy; discoveryButton.isEnabled = !busy
+        scanButton.isEnabled = !busy; discoveryButton.isEnabled = !busy; auditButton.isEnabled = !busy
         progress.visibility = if (busy) View.VISIBLE else View.GONE
         progress.isIndeterminate = busy
     }
@@ -243,7 +321,7 @@ class MainActivity : Activity() {
         if (lastAction == "none") return
         val root = JSONObject()
         root.put("application", "NETPHANTOM")
-        root.put("version", "0.2.0")
+        root.put("version", "0.3.0")
         root.put("generated_at", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.US).format(Date()))
         root.put("scan_type", lastAction)
         val ports = JSONArray()
@@ -252,6 +330,7 @@ class MainActivity : Activity() {
         val hosts = JSONArray()
         lastHosts.forEach { hosts.put(JSONObject().put("address", it.address).put("responsive_probe_count", it.responsiveProbeCount)) }
         root.put("discovered_hosts", hosts)
+        if (lastWebAudit.isNotBlank()) root.put("web_security_audit", lastWebAudit)
         pendingJson = root.toString(2)
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"
