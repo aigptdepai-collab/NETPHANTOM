@@ -137,7 +137,7 @@ class MainActivity : Activity() {
         }
         val hosts = parseTargets(target)
         if (hosts == null) {
-            output.text = "خطا: IP/CIDR نامعتبر است. فقط IPv4 و حداکثر محدوده /24 پشتیبانی می‌شود."
+            output.text = "خطا: فقط IPv4 خصوصی شبکه محلی و محدوده /24 تا /32 پشتیبانی می‌شود."
             return
         }
         scanButton.isEnabled = false
@@ -183,6 +183,9 @@ class MainActivity : Activity() {
         val octets = parts[0].split(".").mapNotNull { it.toIntOrNull() }
         if (octets.size != 4 || octets.any { it !in 0..255 }) return null
         val base = octets[0] * 16777216L + octets[1] * 65536L + octets[2] * 256L + octets[3]
+        val a = octets[0]; val b = octets[1]
+        val isPrivate = a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168)
+        if (!isPrivate) return null
         val prefix = if (parts.size == 2) parts[1].toIntOrNull() ?: return null else 32
         if (prefix !in 24..32) return null
         val hostBits = 32 - prefix
@@ -192,7 +195,9 @@ class MainActivity : Activity() {
         return (0 until count).map { offset ->
             val value = network + offset
             "${(value shr 24) and 255}.${(value shr 16) and 255}.${(value shr 8) and 255}.${value and 255}"
-        }.filter { it != "0.0.0.0" && it != "255.255.255.255" }
+        }.filterIndexed { index, ip ->
+            if (prefix <= 30) index != 0 && index != count - 1 else true
+        }
     }
 
     private fun label(text: String, color: Int, size: Float) = TextView(this).apply {
