@@ -196,25 +196,11 @@ class MainActivity : Activity() {
 
         executor.execute {
             val report = StringBuilder("NETPHANTOM WEB SECURITY AUDIT\nهدف خصوصی: $host\n\n")
-            val checks = listOf("http" to 80, "https" to 443, "http-alt" to 8080)
-            for ((scheme, port) in checks) {
-                val urlScheme = if (scheme == "http-alt") "http" else scheme
-                var connection: HttpURLConnection? = null
+            val checks = listOf(Triple(80, false, "HTTP"), Triple(443, true, "HTTPS"), Triple(8080, false, "HTTP-ALT"))
+            for ((port, secure, label) in checks) {
                 try {
-                    connection = (URL("$urlScheme://$host:$port/").openConnection() as HttpURLConnection).apply {
-                        requestMethod = "GET"
-                        connectTimeout = 2500
-                        readTimeout = 2500
-                        instanceFollowRedirects = false
-                        setRequestProperty("User-Agent", "NETPHANTOM-Authorized-Audit/0.3")
-                        setRequestProperty("Range", "bytes=0-0")
-                    }
-                    val status = connection.responseCode
-                    report.append("[$urlScheme:$port] HTTP $status\n")
-                    val headerMap = connection.headerFields.entries
-                        .filter { it.key != null }
-                        .associate { it.key!!.lowercase(Locale.US) to (it.value?.joinToString(", ") ?: "") }
-
+                    val (status, headerMap) = fetchResponseHeaders(host, port, secure)
+                    report.append("[$label:$port] HTTP $status\n")
                     val checksToRun = listOf(
                         "strict-transport-security" to "HSTS",
                         "content-security-policy" to "CSP",
@@ -223,8 +209,8 @@ class MainActivity : Activity() {
                         "referrer-policy" to "Referrer-Policy",
                         "permissions-policy" to "Permissions-Policy"
                     )
-                    for ((key, label) in checksToRun) {
-                        report.append(if (headerMap.containsKey(key)) "  [+] $label موجود است\n" else "  [-] $label در پاسخ دیده نشد\n")
+                    for ((key, headerLabel) in checksToRun) {
+                        report.append(if (headerMap.containsKey(key)) "  [+] $headerLabel موجود است\n" else "  [-] $headerLabel در پاسخ دیده نشد\n")
                     }
                     headerMap["server"]?.takeIf { it.isNotBlank() }?.let {
                         report.append("  [i] Server header: $it  (ممکن است اطلاعات نسخه افشا کند)\n")
@@ -232,15 +218,13 @@ class MainActivity : Activity() {
                     headerMap["x-powered-by"]?.takeIf { it.isNotBlank() }?.let {
                         report.append("  [!] X-Powered-By: $it  (اطلاعات فناوری افشا می‌شود)\n")
                     }
-                    if (urlScheme == "http" && status in 200..399) {
+                    if (!secure && status in 200..399) {
                         report.append("  [!] این endpoint از HTTP بدون رمزنگاری پاسخ داد؛ HTTPS را بررسی کنید.\n")
                     }
                     report.append("\n")
                 } catch (e: Exception) {
-                    report.append("[$urlScheme:$port] اتصال/پاسخ قابل ارزیابی نبود: ${e.javaClass.simpleName}\n")
+                    report.append("[$label:$port] اتصال/پاسخ قابل ارزیابی نبود: \${e.javaClass.simpleName}\n")
                     report.append("  این خطا به‌تنهایی اثبات آسیب‌پذیری نیست.\n\n")
-                } finally {
-                    connection?.disconnect()
                 }
             }
             report.append("یادآوری: نبودن یک هدر به‌تنهایی اثبات آسیب‌پذیری نیست؛ نتیجه نیازمند بررسی دستی است.")
@@ -251,6 +235,46 @@ class MainActivity : Activity() {
                 output.text = finalReport
                 exportButton.isEnabled = true
             }
+        }
+    }
+
+    private fun fetchResponseHeaders(host: String, port: Int, secure: Boolean): Pair<Int, Map<String, String>> {
+        if (secure) {
+            val connection = (URL("https://$host:$port/").openConnection() as HttpsURLConnection).apply {
+                requestMethod = "HEAD"
+                connectTimeout = 2500
+                readTimeout = 2500
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", "NETPHANTOM-Authorized-Audit/0.3")
+            }
+            try {
+                val headers = connection.headerFields.entries
+                    .filter { it.key != null }
+                    .associate { it.key!!.lowercase(Locale.US) to (it.value?.joinToString(", ") ?: "") }
+                return Pair(connection.responseCode, headers)
+            } finally {
+                connection.disconnect()
+            }
+        }
+
+        Socket().use { socket ->
+            socket.connect(InetSocketAddress(host, port), 2500)
+            socket.soTimeout = 2500
+            val request = "HEAD / HTTP/1.1\r\nHost: $host\r\nConnection: close\r\nUser-Agent: NETPHANTOM-Authorized-Audit/0.3\r\n\r\n"
+            socket.getOutputStream().write(request.toByteArray(Charsets.ISO_8859_1))
+            val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.ISO_8859_1))
+            val statusLine = reader.readLine() ?: throw IllegalStateException("Empty HTTP response")
+            val status = statusLine.split(" ").getOrNull(1)?.toIntOrNull()
+                ?: throw IllegalStateException("Invalid HTTP status")
+            val headers = linkedMapOf<String, String>()
+            while (true) {
+                val line = reader.readLine() ?: break
+                if (line.isEmpty()) break
+                val separator = line.indexOf(':')
+                if (separator > 0) headers[line.substring(0, separator).trim().lowercase(Locale.US)] =
+                    line.substring(separator + 1).trim()
+            }
+            return Pair(status, headers)
         }
     }
 
