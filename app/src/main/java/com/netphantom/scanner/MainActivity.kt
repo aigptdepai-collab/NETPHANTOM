@@ -212,6 +212,7 @@ class MainActivity : Activity() {
                         "permissions-policy" to "Permissions-Policy"
                     )
                     for ((key, headerLabel) in checksToRun) {
+                        if (key == "strict-transport-security" && !secure) continue
                         report.append(if (headerMap.containsKey(key)) "  [+] $headerLabel موجود است\n" else "  [-] $headerLabel در پاسخ دیده نشد\n")
                     }
                     headerMap["server"]?.takeIf { it.isNotBlank() }?.let {
