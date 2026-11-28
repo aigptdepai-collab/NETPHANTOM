@@ -190,6 +190,8 @@ class MainActivity : Activity() {
         setBusy(true)
         lastAction = "web_security_audit"
         lastWebAudit = ""
+        lastPorts = emptyList()
+        lastHosts = emptyList()
         output.text = "در حال بررسی فقط پاسخ‌های HTTP/HTTPS روی $host ..."
 
         executor.execute {
@@ -235,7 +237,7 @@ class MainActivity : Activity() {
                     }
                     report.append("\n")
                 } catch (e: Exception) {
-                    report.append("[$urlScheme:$port] اتصال/پاسخ قابل ارزیابی نبود: \${e.javaClass.simpleName}\n")
+                    report.append("[$urlScheme:$port] اتصال/پاسخ قابل ارزیابی نبود: ${e.javaClass.simpleName}\n")
                     report.append("  این خطا به‌تنهایی اثبات آسیب‌پذیری نیست.\n\n")
                 } finally {
                     connection?.disconnect()
